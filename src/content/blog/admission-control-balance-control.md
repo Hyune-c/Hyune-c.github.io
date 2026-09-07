@@ -8,7 +8,7 @@ summary: 정산된 Account Balance와 미정산 rough debit으로 Redis에 Accou
 
 1. [Rate Limits](/blog/admission-control-rate-limit/)
 2. [Budget Control](/blog/admission-control-balance-control/) — current
-3. Spend Limits — coming soon
+3. [Spend Limits](/blog/admission-control-spend-limits/)
 
 ## TL;DR
 
@@ -91,7 +91,7 @@ Worker는 Ledger Entry를 직접 만들지 않습니다. Account debit이 Balanc
 DB commit 뒤 Worker는 정산된 Account Balance 값으로 Account Balance Cache를 갱신합니다. rough debit을 다시 합산하거나 정산 금액과의 차이만 보정하지 않습니다.
 
 DB와 Redis는 하나의 transaction이 아닙니다. Redis 갱신 실패로 DB 정산을 되돌리지 않으며, 다음 정산이나 정상 Cache miss가 Account Balance를 기준으로 Cache를 다시 만듭니다.  
-같은 Account의 정산 batch는 row lock 순서로 직렬화해, 늦은 Worker가 더 최신 정산 Cache를 덮지 않게 합니다.  
+같은 Account의 정산 batch는 한 번에 하나씩 처리하고, Cache도 정산 순서대로 갱신해 오래된 값이 최신 값을 덮지 않게 합니다.  
 다만 Cache `SET`과 새 rough debit이 겹치면 그 rough debit은 다음 정산까지 Cache에서 보이지 않을 수 있습니다. 이는 재시도 대상이 아니라 이 설계가 허용하는 admission gap입니다.
 
 ## 4. 운영 시 고려할 점

@@ -8,7 +8,7 @@ summary: LLM Gateway가 API Key로 Team을 식별하고, Team Tier와 Redis GCRA
 
 1. [Rate Limits](/blog/admission-control-rate-limit/) — current
 2. [Budget Control](/blog/admission-control-balance-control/)
-3. Spend Limits — coming soon
+3. [Spend Limits](/blog/admission-control-spend-limits/)
 
 ## TL;DR
 
@@ -84,12 +84,14 @@ TAT key는 `quota → Team → 정책 → 상태` 순서로 읽습니다. `{team
 ```text
 quota:{teamId}:rate:request_tat  # RPM · 1788436801000000 → 2026-09-03T12:00:01Z
 quota:{teamId}:rate:token_tat    # TPM
-quota:{teamId}:tier             # tier_1 · TTL 1시간 + jitter
+quota:{teamId}:tier             # tier_1 · TTL 5분 + 0~1분 jitter
 ```
 
 - Team의 Tier ID는 Redis에서, 해당 Tier의 정책은 부트 타임에 적재한 로컬 캐시에서 읽습니다.
-- Tier ID는 1시간에 0~3분 jitter를 더한 TTL 기반 look-aside로 관리합니다. 캐시가 없으면 DB에서 채우고, Tier 변경도 TTL 만료 후 반영합니다. 기존 TAT는 초기화하지 않습니다.
+- Tier ID는 TTL 5분 + 0~1분 jitter의 look-aside로 관리합니다. 조회 시 TTL을 연장하지 않으며, Tier 변경은 만료 후 DB에서 다시 읽을 때 반영합니다. 기존 TAT는 초기화하지 않습니다.
 - 진행 중인 호출은 preflight에서 읽은 Tier 정책을 postflight까지 사용합니다.
+
+향후 CP에서 DB commit 뒤 Tier 매핑 Cache를 evict하도록 확장할 수 있습니다. 이때 TTL은 eviction 실패에 대비한 안전망으로 남기고, 허용 가능한 반영 지연에 맞춰 늘립니다.
 
 ### RPM과 TPM은 다른 시점에 반영합니다
 
