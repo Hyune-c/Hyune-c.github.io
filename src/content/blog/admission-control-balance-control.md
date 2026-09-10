@@ -16,24 +16,24 @@ summary: 정산된 Account Balance와 미정산 rough debit으로 Redis에 Accou
 
 ### 정책
 
-- **잔액 귀속** — 각 Team은 하나의 USD Account를 가지며, 서로 다른 API Key도 같은 Account Balance를 공유합니다.
-- **허용 기준** — Redis의 Account Balance Cache가 0 이상인 경우에만 request를 허용합니다.
-- **반영 시점** — 성공한 inference는 즉시 rough debit하고, 별도 worker가 Usage Charge와 Account Balance를 확정합니다.
+- 각 Team은 하나의 USD Account를 가지며, 서로 다른 API Key도 같은 Account Balance를 공유합니다.
+- Redis의 Account Balance Cache가 0 이상인 경우에만 request를 허용합니다.
+- 성공한 inference는 즉시 rough debit하고, 별도 worker가 Usage Charge와 Account Balance를 확정합니다.
 
 ### 흐름
 
 Redis Account Balance Cache로 Team의 추가 사용을 빠르게 막고, Worker가 DB에서 정확한 잔액을 확정합니다.
 
-- **Preflight** — Cache가 0 이상일 때만 inference를 시작합니다.
-- **Postflight** — 성공한 inference는 rough debit으로 Cache에 바로 반영합니다.
-- **Settlement** — Worker가 Usage Charge·Ledger·Account Balance를 DB transaction으로 확정하고 Cache를 갱신합니다.
+- **Preflight**: Cache가 0 이상일 때만 inference를 시작합니다.
+- **Postflight**: 성공한 inference는 rough debit으로 Cache에 바로 반영합니다.
+- **Settlement**: Worker가 Usage Charge·Ledger·Account Balance를 DB transaction으로 확정하고 Cache를 갱신합니다.
 
 ## 1. Budget Control은 잔액과 Cache를 분리합니다
 
 Budget Control은 지금 inference를 계속 허용할지 판단합니다.  
 Rate Limits가 Team Tier의 RPM·TPM을 제어했다면, Budget Control은 Team이 잔액을 넘어 추가로 사용하는 것을 막습니다.
 
-| 데이터 | 역할 | 핵심 제약 |
+| 데이터 | 역할 | 제약 |
 | --- | --- | --- |
 | Account Balance | 마지막 정산까지 확정된 Team의 USD 잔액 | Team당 하나이며 credit·debit이 같은 row lock을 공유 |
 | Account Balance Cache | inference path가 읽는 Redis 잔액 | 정산된 잔액에 rough debit을 반영한 값 |
@@ -41,8 +41,8 @@ Rate Limits가 Team Tier의 RPM·TPM을 제어했다면, Budget Control은 Team�
 | Usage Charge | usage와 가격표로 만든 정확한 사용료 | `inference_record_id` FK는 unique |
 | Account Ledger Entry | Account credit·debit의 append-only 이력 | Account가 mutation의 부수 효과로 생성 |
 
-Account Balance는 마지막 정산까지 확정된 원장 값이고, Account Balance Cache는 inference path의 빠른 판단값입니다.  
-Cache는 정산된 잔액에 rough debit을 바로 반영하므로, 두 값을 같은 것으로 취급하지 않습니다.
+Account Balance는 마지막 정산까지 확정된 원장 값이고, Account Balance Cache는 inference path가 빠르게 판단하기 위한 값입니다.  
+Cache는 정산된 잔액에 rough debit을 바로 반영하므로 두 값은 달라질 수 있고, 같은 것으로 취급하지 않습니다.
 
 ## 2. Inference path는 Cache만 읽습니다
 
@@ -52,7 +52,7 @@ Preflight는 Account Balance Cache가 0 이상일 때만 Provider 호출을 허�
 호출 전에 금액을 reservation하거나 Account Balance를 바꾸지는 않습니다.
 
 inference마다 DB를 읽으면 같은 Team의 Account row가 hot path가 됩니다.  
-DB에서 동기 정산까지 하면 가격 계산과 Ledger transaction도 inference 처리량을 제한합니다. 정확한 정산은 다음 Worker path에서 수행합니다.
+DB에서 동기 정산까지 하면 가격 계산과 Ledger transaction도 inference 처리량을 제한합니다. 그래서 정확한 정산은 Worker path로 넘깁니다.
 
 ### Provider dispatch의 identity를 정합니다
 
@@ -67,8 +67,8 @@ Gateway retry·fallback은 같은 `inference_id`를 유지하고, Provider dispa
 Provider가 성공하면 Gateway는 Account Balance Cache를 rough debit한 뒤 Inference Record를 Kafka stream으로 전달합니다.  
 Kafka broker ack가 정산 사실의 durable handoff이며, Gateway는 ack를 받은 뒤에만 inference 성공을 반환합니다.
 
-- **Record 전달 재시도** — Inference Record만 멱등하게 재발행합니다. Kafka 재전달이나 Worker 재시도가 rough debit을 다시 실행하지는 않습니다.
-- **Redis 결과 불명확** — 같은 debit을 독립적으로 재시도하지 않습니다. 다음 정산이 Cache를 정산된 Account Balance로 갱신합니다.
+Record 전달에 실패하면 Inference Record만 멱등하게 재발행합니다. Kafka 재전달이나 Worker 재시도가 rough debit을 다시 실행하지는 않습니다.  
+Redis 결과가 불명확할 때도 같은 debit을 다시 시도하지 않습니다. 다음 정산이 Cache를 정산된 Account Balance로 갱신합니다.
 
 ## 3. Worker가 정산을 확정합니다
 
@@ -92,7 +92,7 @@ DB commit 뒤 Worker는 정산된 Account Balance 값으로 Account Balance Cach
 
 DB와 Redis는 하나의 transaction이 아닙니다. Redis 갱신 실패로 DB 정산을 되돌리지 않으며, 다음 정산이나 정상 Cache miss가 Account Balance를 기준으로 Cache를 다시 만듭니다.  
 같은 Account의 정산 batch는 한 번에 하나씩 처리하고, Cache도 정산 순서대로 갱신해 오래된 값이 최신 값을 덮지 않게 합니다.  
-다만 Cache `SET`과 새 rough debit이 겹치면 그 rough debit은 다음 정산까지 Cache에서 보이지 않을 수 있습니다. 이는 재시도 대상이 아니라 이 설계가 허용하는 admission gap입니다.
+다만 Cache `SET`과 새 rough debit이 겹치면 그 rough debit은 다음 정산까지 Cache에서 보이지 않을 수 있습니다. 이 gap은 재시도하지 않고 설계상 허용합니다.
 
 ## 4. 운영 시 고려할 점
 
@@ -104,10 +104,10 @@ quota:{teamId}:account-balance
 
 Cache는 정수 scaled USD로 저장합니다. rough debit에는 올림을 적용하고, postflight rough debit과 Worker의 Cache 갱신은 TTL을 연장합니다.
 
-- **TTL** — 1시간에 0~3분 jitter를 더합니다. preflight read는 TTL을 연장하지 않습니다.
-- **정상 key miss** — DB의 Account Balance를 읽어 `SET NX`로 Cache를 채운 뒤 허용 여부를 판단합니다.
-- **DB 보호** — Gateway DB connection pool이 동시에 허용할 Cache fill 조회 수를 제한합니다.
-- **Credit·관리자 조정** — DB 반영 후 기존 Cache에도 변경 금액을 즉시 반영합니다.
+- TTL은 1시간에 0~3분 jitter를 더합니다. preflight read는 TTL을 연장하지 않습니다.
+- 정상 key miss에서는 DB의 Account Balance를 읽어 `SET NX`로 Cache를 채운 뒤 허용 여부를 판단합니다.
+- Gateway DB connection pool이 동시에 허용할 Cache fill 조회 수를 제한해 DB를 보호합니다.
+- Credit이나 관리자 조정은 DB 반영 후 기존 Cache에도 변경 금액을 즉시 반영합니다.
 
 ### Redis 장애 시 신규 요청을 차단합니다
 
@@ -134,7 +134,7 @@ negative balance gap
   + Cache 교체·key miss와 겹친 rough debit
 ```
 
-음수 잔액의 규모는 Rate Limits, Team별 concurrency, 허용 모델, `max_output_tokens`로 줄일 수 있습니다. 이 값은 엄밀한 상한이 아니라 함께 관측할 지표를 보여주는 근사식입니다.
+음수 잔액의 규모는 Rate Limits, Team별 concurrency, 허용 모델, `max_output_tokens`로 줄일 수 있습니다. 이 식은 엄밀한 상한이 아니고, 함께 관측할 지표를 보여주는 근사식입니다.
 
 ```http
 HTTP/1.1 402 Payment Required
@@ -151,6 +151,6 @@ Content-Type: application/json
 
 ## 참고
 
-- [LLM Gateway Admission Control (1) — Rate Limits](/blog/admission-control-rate-limit/) — Team 범위와 선행 admission policy.
-- [OpenAI Prepaid Billing](https://help.openai.com/en/articles/8264644-what-is-prepaid-billing) — Usage Charge 반영 지연과 음수 Account Balance.
-- [Stripe Billing Credits](https://docs.stripe.com/billing/subscriptions/usage-based/billing-credits) — Credit Balance와 append-only Ledger.
+- [LLM Gateway Admission Control (1) — Rate Limits](/blog/admission-control-rate-limit/): Team 범위와 선행 admission policy.
+- [OpenAI Prepaid Billing](https://help.openai.com/en/articles/8264644-what-is-prepaid-billing): Usage Charge 반영 지연과 음수 Account Balance.
+- [Stripe Billing Credits](https://docs.stripe.com/billing/subscriptions/usage-based/billing-credits): Credit Balance와 append-only Ledger.

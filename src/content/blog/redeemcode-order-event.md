@@ -6,29 +6,27 @@ summary: Partner Office와 RedeemCode 사이의 상품권 발주·취소 흐름�
 
 ## TL;DR
 
-과거에 했던 [**컬리몰 상품권 구매 프로세스 개선**](https://hyune-c.github.io/portfolio/kurlypay/02_kurlymall-giftcard-process/) 작업을 지금 한다면 어떤 점을 더 고려할까 생각해 봅니다.
+과거에 했던 [컬리몰 상품권 구매 프로세스 개선](https://hyune-c.github.io/portfolio/kurlypay/02_kurlymall-giftcard-process/) 작업을 지금 한다면 어떤 점을 더 고려할까 생각해 봅니다.
 
 - 발주·취소 전달의 주체를 RedeemCode의 2초 polling에서 Partner Office Kafka Producer로 바꿉니다.
-- Consumer가 **at-least-once**로 재전달받아도 `event_id` 멱등성과 `partner_order_id` 상태 전이로 발급·취소 업무 흐름을 지킵니다.
+- Consumer가 at-least-once로 재전달받아도 `event_id` 멱등성과 `partner_order_id` 상태 전이로 발급·취소 업무 흐름을 지킵니다.
 - Kafka value 전체를 암호화하고, ciphertext와 복호화 metadata만 전달합니다.
 
-## 기존 흐름 — 전자 상품권이 실물 상품의 발주 흐름을 따랐습니다
+## 기존 흐름은 실물 상품의 발주 방식을 따랐습니다
 
 ![컬리몰의 주문과 취소가 Partner Office를 거쳐 RedeemCode에 전달되는 기존 구조](/images/blog/redeemcode-order-flow-as-is.svg)
 
-기존 흐름에는 크게 두 가지 문제가 있었습니다.
+실물 상품 파트너들은 일 단위로 발주했지만, 상품권은 그 간극을 줄이기 위해 Partner Office API를 2초마다 조회했습니다. 처리할 주문이 없어도 요청은 계속 발생했습니다.  
+API나 Scheduler가 멈추면 발주·취소 전달이 늦어지고, 이는 곧 고객이 겪는 장애로 이어졌습니다.
 
-- **상시 부하**: 실물 상품 파트너들은 일 단위로 발주했지만, 상품권은 그 간극을 줄이기 위해 Partner Office API를 2초마다 조회했습니다. 처리할 주문이 없어도 요청은 계속 발생했습니다.
-- **장애 취약성**: API나 Scheduler가 멈추면 발주·취소 전달이 늦어지고, 이는 고객 레벨의 장애로 이어집니다.
-
-## 개선 흐름 — polling 대신 발주 event를 전달합니다
+## 개선 흐름은 polling 대신 발주 event를 전달합니다
 
 ![Partner Office가 상품권 발주·취소 event를 Kafka에 발행하고 상품권 상태 변경을 다시 Consume하는 개선 흐름](/images/blog/redeemcode-order-flow.svg)
 
 ### 1. Partner Office에 전자 상품 발주 흐름을 추가합니다
 
-Partner Office가 발주 대기 상태를 관리하고, RedeemCode Scheduler가 Polling 합니다.  
-→ **Partner Office가 상품권 발주·취소 topic을 발행하고, 상태 변경 topic을 Consume하는 두 topic의 흐름을 추가합니다.**
+기존에는 Partner Office가 발주 대기 상태를 관리하고 RedeemCode Scheduler가 polling했습니다.  
+이제 Partner Office가 상품권 발주·취소 topic을 발행하고, 상태 변경 topic을 consume하는 두 topic의 흐름을 추가합니다.
 
 | 용도 | Topic | Message type | Producer | Consumer | Kafka key |
 | --- | --- | --- | --- | --- | --- |
@@ -42,8 +40,8 @@ lifecycle event type은 `ISSUE_SUCCEEDED`, `ISSUE_FAILED`처럼 `<행위>_<결�
 
 ### 2. 발주 단위와 이벤트 계약을 고정합니다
 
-발주와 취소의 적용 시점이 Polling과 처리 지연의 영향을 받았습니다.  
-→ **같은 `partner_order_id`를 Kafka key로 사용해, 한 상품권 발주의 event를 같은 흐름으로 처리합니다.**
+기존에는 발주와 취소의 적용 시점이 polling 주기와 처리 지연에 따라 달라졌습니다.  
+이제 같은 `partner_order_id`를 Kafka key로 사용해, 한 상품권 발주의 event를 같은 흐름에서 처리합니다.
 
 두 식별자는 서로 다른 문제를 해결합니다.
 
@@ -119,10 +117,9 @@ Schema Registry는 Kafka value를 만들기 전 JSON body 계약의 호환성을
 ### 3. value 전체를 암호화합니다
 
 Kafka로 전달하는 발주 event에는 개인정보가 들어갑니다.  
-→ **발주 event의 value 전체를 DEK로 암호화하고, KMS로 감싼 `wrapped_dek`만 Kafka header에 전달합니다.**
+그래서 발주 event의 value 전체를 DEK로 암호화하고, KMS로 감싼 `wrapped_dek`만 Kafka header에 전달합니다.
 
-발주 event는 충분히 작고 RedeemCode가 body 전체를 처리하므로, field별 처리보다 value 전체를 한 번에 암·복호화하는 편이 효율적입니다. 복호화 뒤에는 Kafka key와 body의 `partner_order_id`가 같은지 확인합니다.  
-AEAD는 record 변조를, `event_id` 멱등성은 같은 암호문 record의 replay를 막습니다.
+발주 event는 충분히 작고 RedeemCode가 body 전체를 처리하므로, field별 처리보다 value 전체를 한 번에 암·복호화하는 편이 효율적입니다. 복호화 뒤에는 Kafka key와 body의 `partner_order_id`가 같은지 확인하고, AEAD로 record 변조를, `event_id` 멱등성으로 같은 암호문 record의 replay를 막습니다.
 
 ```mermaid
 ---
@@ -182,7 +179,7 @@ sequenceDiagram
 ### 4. 전송 중복과 업무 완료를 분리합니다
 
 Kafka의 전송 중복과 RedeemCode의 업무 중복은 다른 문제입니다.  
-→ **Producer 전송은 Kafka 설정으로 보호하고, 업무 완료는 DB 상태와 `event_id`로 확인합니다.**
+Producer 전송은 Kafka 설정으로 보호하고, 업무 완료는 DB 상태와 `event_id`로 확인합니다.
 
 `enable.idempotence=true`는 Producer 내부 Retry로 같은 record가 중복 저장되는 것을 막지만, 애플리케이션 재발행이나 업무 중복은 막지 못합니다.
 
@@ -248,17 +245,17 @@ DB commit 뒤 재전달되면 저장된 결과 `event_id`로 lifecycle event를 
 ### 5. Spring Cloud Stream으로 Consume 완료를 명시합니다
 
 Kafka message 수신 성공만으로 RedeemCode의 업무 완료를 판단할 수 없습니다.  
-→ **Spring Cloud Stream의 manual ack로 DB commit 또는 기존 처리 완료를 확인한 뒤 offset commit을 요청합니다.**  
-**Kafka Binder**가 Consumer 함수와 topic·Consumer Group을 연결하고, **공통 메시징 모듈**은 value 정규화와 Retry를, **Service**는 DB transaction과 업무 멱등성을 담당합니다.
+Spring Cloud Stream의 manual ack로 DB commit 또는 기존 처리 완료를 확인한 뒤 offset commit을 요청합니다.  
+Kafka Binder가 Consumer 함수와 topic·Consumer Group을 연결하고, 공통 메시징 모듈은 value 정규화와 Retry를, Service는 DB transaction과 업무 멱등성을 담당합니다.
 
 #### value 처리는 공통 Deserializer로 정규화합니다
 
 `ErrorHandlingDeserializer`가 공통 `EnvelopeDeserializer`를 감쌉니다.  
-**Envelope 검증 → KMS에서 DEK 복원 → 복호화 → 역직렬화·계약 검증**을 delegate에서 처리하므로 Consumer는 KMS나 암호화 형식을 알 필요 없이 정규화된 event를 받습니다.
+Envelope 검증, KMS에서 DEK 복원, 복호화, 역직렬화·계약 검증을 delegate에서 처리하므로 Consumer는 KMS나 암호화 형식을 알 필요 없이 정규화된 event를 받습니다.
 
-- **공통 처리:** 허용한 KMS key·암호화 버전·schema를 검증하고, body와 header의 event type·발주 식별자가 일치하는지 확인합니다.
-- **반환값:** `DecodedEnvelope<T>`에 업무 event와 원본 암호문·암호화 header를 함께 보관합니다. Consumer는 정규화된 event만 사용합니다.
-- **오류 처리:** wrapper는 Consumer 호출 전에 발생한 복호화·역직렬화 오류와 원본 byte를 Container의 실패 경로로 전달합니다.
+delegate는 허용한 KMS key·암호화 버전·schema를 검증하고, body와 header의 event type·발주 식별자가 일치하는지 확인합니다.  
+반환값 `DecodedEnvelope<T>`에는 업무 event와 원본 암호문·암호화 header를 함께 보관하며, Consumer는 정규화된 event만 사용합니다.  
+Consumer 호출 전에 발생한 복호화·역직렬화 오류는 wrapper가 원본 byte와 함께 Container의 실패 경로로 전달합니다.
 
 #### 성공은 ack, 실패는 Retry로 명시합니다
 
@@ -315,14 +312,14 @@ fun consumeOrder(): Consumer<Message<DecodedEnvelope<OrderEvent>>> = Consumer { 
 #### Retry를 소진하면 실패를 기록합니다
 
 처리 실패는 Consumer에서 끝내지 않고 Retry 경로로 전달합니다.  
-→ **최초 처리와 Retry 2회가 모두 실패하면 별도 transaction으로 실패를 기록하고 offset을 전진시킵니다.**
+최초 처리와 Retry 2회가 모두 실패하면 별도 transaction으로 실패를 기록하고 offset을 전진시킵니다.
 
 Binder의 `maxAttempts`만으로는 실패 기록과 복구 운영까지 제공되지 않습니다. 공통 모듈은 `ListenerContainerCustomizer`로 `DefaultErrorHandler`, Retry 2회, 오류 분류와 `commitRecovered=true`를 함께 설정합니다. `MANUAL_IMMEDIATE`에서 recovered offset을 전진시키려면 이 설정이 필요합니다.
 
-- **업무 오류:** Consumer가 예외를 전달하면 Container가 Retry합니다.
-- **Envelope·schema 오류:** 같은 입력으로 해결되지 않으므로 Retry 없이 실패 기록으로 보냅니다.
-- **Retry 소진:** `ConsumerRecordRecoverer`가 별도 transaction으로 실패를 기록한 뒤 recovered offset을 commit합니다.
-- **결과 발행 실패:** 이미 DB에 확정된 결과는 다시 발급하지 않습니다. failure record의 결과 `event_id`를 기준으로 lifecycle event만 재발행합니다.
+- **업무 오류**: Consumer가 예외를 전달하면 Container가 Retry합니다.
+- **Envelope·schema 오류**: 같은 입력으로 해결되지 않으므로 Retry 없이 실패 기록으로 보냅니다.
+- **Retry 소진**: `ConsumerRecordRecoverer`가 별도 transaction으로 실패를 기록한 뒤 recovered offset을 commit합니다.
+- **결과 발행 실패**: 이미 DB에 확정된 결과는 다시 발급하지 않습니다. failure record의 결과 `event_id`를 기준으로 lifecycle event만 재발행합니다.
 
 실패 기록은 `(Consumer Group, topic, partition, offset)` unique 제약으로 중복을 막고 원본 ciphertext·header·오류 코드와, 결과가 이미 확정됐다면 결과 `event_id`를 보관합니다. 기록 후 offset commit 전에 종료되어도 재전달 시 기존 기록을 확인하고 offset을 전진시킬 수 있습니다.
 
@@ -338,7 +335,7 @@ Binder의 `maxAttempts`만으로는 실패 기록과 복구 운영까지 제공�
 ### 6. DLT는 복구 자동화 이후 도입합니다
 
 실패 event가 늘거나 여러 Consumer의 복구를 한곳에서 운영해야 한다면 DLT를 검토합니다.  
-→ **DLT 전송·알림·Replay가 모두 준비된 뒤 복구 인계 수단으로 사용합니다.**
+DLT 전송·알림·Replay가 모두 준비된 뒤 복구 인계 수단으로 사용합니다.
 
 DLT 전송 성공은 업무 성공이 아닙니다. 현재는 `enableDlq`를 켜지 않고 DB에 실패를 기록하며, 위 운영 계약과 Replay 도구가 준비되면 `redeem-code.order.v1.dlt`로 대체합니다.
 
@@ -351,12 +348,12 @@ DLT 전송 성공은 업무 성공이 아닙니다. 현재는 `enableDlq`를 켜
 
 ## 참고
 
-- [**컬리몰 상품권 구매 프로세스 개선**](https://hyune-c.github.io/portfolio/kurlypay/02_kurlymall-giftcard-process/) — 기존 polling 흐름과 이번 재설계의 비교 기준.
-- [초당 100만 건, LINE 앱에 Apache Kafka 종단 간 암호화 적용기](https://techblog.lycorp.co.jp/ko/applying-e2ee-to-apache-kafka-in-line-app) — record 단위 payload 암호화와 DEK·KEK envelope, 직렬화 경계.
-- [Schema Formats for Schema Registry on Confluent Platform](https://docs.confluent.io/platform/current/schema-registry/fundamentals/serdes-develop/overview.html#wire-format) — schema-aware 직렬화·역직렬화가 암·복호화 전후에 놓이는 경계.
-- [Producer Configs](https://kafka.apache.org/40/configuration/producer-configs/) — `enable.idempotence`, Retry, in-flight 요청 설정.
-- [Message Delivery Semantics](https://kafka.apache.org/42/design/design/#message-delivery-semantics) — at-least-once 전달과 Consumer 멱등 처리의 전제.
-- [KafkaConsumer (clients 4.1.2 API)](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html) — 읽기·commit 위치와 파티션 할당.
-- [Manual Acknowledgement](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/manual-ack.html) · [Configuration Options](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/config-options.html) — Consumer·Binding과 명시적 완료 처리.
-- [Deserializer (clients 4.1.2 API)](https://kafka.apache.org/41/javadoc/org/apache/kafka/common/serialization/Deserializer.html) · [Serialization, Deserialization, and Message Conversion](https://docs.spring.io/spring-kafka/reference/kafka/serdes.html#using-errorhandlingdeserializer) — 공통 value 처리의 입력·실패 경계와 원본 보존.
-- [Spring Cloud Stream 도입하기](https://tech.kakaopay.com/post/spring-cloud-stream/) · [Kafka Binder Listener Container Customizers](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/container-cust-kafka-binder.html) · [Retry and Dead Letter Processing](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/retry-dlq.html) — 메시징 추상화와 Container Retry 확장 지점.
+- [컬리몰 상품권 구매 프로세스 개선](https://hyune-c.github.io/portfolio/kurlypay/02_kurlymall-giftcard-process/): 기존 polling 흐름과 이번 재설계의 비교 기준.
+- [초당 100만 건, LINE 앱에 Apache Kafka 종단 간 암호화 적용기](https://techblog.lycorp.co.jp/ko/applying-e2ee-to-apache-kafka-in-line-app): record 단위 payload 암호화와 DEK·KEK envelope, 직렬화 경계.
+- [Schema Formats for Schema Registry on Confluent Platform](https://docs.confluent.io/platform/current/schema-registry/fundamentals/serdes-develop/overview.html#wire-format): schema-aware 직렬화·역직렬화가 암·복호화 전후에 놓이는 경계.
+- [Producer Configs](https://kafka.apache.org/40/configuration/producer-configs/): `enable.idempotence`, Retry, in-flight 요청 설정.
+- [Message Delivery Semantics](https://kafka.apache.org/42/design/design/#message-delivery-semantics): at-least-once 전달과 Consumer 멱등 처리의 전제.
+- [KafkaConsumer (clients 4.1.2 API)](https://kafka.apache.org/41/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html): 읽기·commit 위치와 파티션 할당.
+- [Manual Acknowledgement](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/manual-ack.html) · [Configuration Options](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/config-options.html): Consumer·Binding과 명시적 완료 처리.
+- [Deserializer (clients 4.1.2 API)](https://kafka.apache.org/41/javadoc/org/apache/kafka/common/serialization/Deserializer.html) · [Serialization, Deserialization, and Message Conversion](https://docs.spring.io/spring-kafka/reference/kafka/serdes.html#using-errorhandlingdeserializer): 공통 value 처리의 입력·실패 경계와 원본 보존.
+- [Spring Cloud Stream 도입하기](https://tech.kakaopay.com/post/spring-cloud-stream/) · [Kafka Binder Listener Container Customizers](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/container-cust-kafka-binder.html) · [Retry and Dead Letter Processing](https://docs.spring.io/spring-cloud-stream/reference/kafka/kafka-binder/retry-dlq.html): 메시징 추상화와 Container Retry 확장 지점.
