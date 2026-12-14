@@ -1,6 +1,6 @@
 ---
 title: A 은행 검색 데이터 서빙 구조 개선
-company: 사이오닉AI
+company: Sionic AI
 companySlug: sionic-ai
 period: 2024.09 — 2026.10
 order: 3

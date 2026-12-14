@@ -1,6 +1,6 @@
 ---
 title: AI를 적극적으로 활용하는 개발에 대한 생각
-company: 사이오닉AI
+company: Sionic AI
 companySlug: sionic-ai
 period: 2024.09 — 2026.10
 order: 5

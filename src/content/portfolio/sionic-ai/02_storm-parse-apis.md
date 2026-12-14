@@ -1,6 +1,6 @@
 ---
 title: Storm Parse APIs 개발
-company: 사이오닉AI
+company: Sionic AI
 companySlug: sionic-ai
 period: 2024.09 — 2026.10
 order: 2

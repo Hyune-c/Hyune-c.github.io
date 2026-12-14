@@ -1,6 +1,6 @@
 ---
 title: 운영 지원 도구 개발 및 업무 표준화
-company: 사이오닉AI
+company: Sionic AI
 companySlug: sionic-ai
 period: 2024.09 — 2026.10
 order: 4
