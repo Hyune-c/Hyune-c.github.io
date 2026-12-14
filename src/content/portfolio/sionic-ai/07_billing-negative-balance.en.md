@@ -2,7 +2,7 @@
 title: Improving Settlement Delay Under Increasing Load
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 7
 group: troubleshooting
 summary: Minimized the negative-balance window via Rate Limit + batch interval and API Key cache TTL tuning. Secured stability with minimal development, then moved to architecture redesign.

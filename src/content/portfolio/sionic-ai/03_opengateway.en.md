@@ -2,7 +2,7 @@
 title: OpenGateway Development/Operations
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 1
 summary: Extended an internal model routing engine into an OpenAI-compatible public API Gateway product. Serving RPM 200, Daily 300K, 10+ Providers, 100+ Models.
 tags: [API Gateway, Model Routing, Prompt Cache, Spring, Kotlin, Billing, Multi-deployment]

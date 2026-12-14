@@ -2,7 +2,7 @@
 title: 부하 증가에 따른 정산 지연 개선
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 7
 group: troubleshooting
 summary: Rate Limit + batch 주기, API Key cache TTL 조절로 마이너스 잔액 발생 구간 최소화. 최소의 개발로 안정성 확보 후 아키텍처 재설계로 전환.

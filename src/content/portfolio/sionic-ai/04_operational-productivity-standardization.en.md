@@ -2,7 +2,7 @@
 title: Operations Support Tooling and Workflow Standardization
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 4
 summary: Standardized documentation and testing flows with an in-house OpenAPI-based API Hub. Strengthened monitoring with regression tests and AI reports on WARN logs. Developed operations support tools such as onepage-payment, storm-differ, and BO.
 tags: [OpenAPI, Apidog, BO, Python, Node.js]

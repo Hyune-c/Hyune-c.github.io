@@ -2,7 +2,7 @@
 title: Search Data Serving Architecture Improvement for Bank A
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 3
 summary: Validated stability and improved performance of a search data serving and indexing pipeline at 7.1M-vector scale. Reduced Indexer processing time from 3 hours 30 minutes to 24 minutes (88.6% reduction).
 tags: [Qdrant, Parquet, Performance]

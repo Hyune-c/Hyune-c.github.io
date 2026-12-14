@@ -2,7 +2,7 @@
 title: AI를 적극적으로 활용하는 개발에 대한 생각
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 5
 summary: 사람이 통제해야 할 흐름과 AI에게 위임할 수 있는 영역을 분리. 정책·리서치·Skill을 single source of truth로 관리하는 하네스 엔지니어링.
 tags: []

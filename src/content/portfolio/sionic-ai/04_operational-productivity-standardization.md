@@ -2,7 +2,7 @@
 title: 운영 지원 도구 개발 및 업무 표준화
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 4
 summary: OpenAPI 기반 자체 API Hub로 문서·테스트 흐름 표준화. 회귀 테스트와 WARN 로그 AI 리포트로 모니터링 강화. onepage-payment·storm-differ·BO 등 운영 지원 도구 개발.
 tags: [OpenAPI, Apidog, BO, Python, Node.js]

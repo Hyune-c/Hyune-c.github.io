@@ -2,7 +2,7 @@
 title: Storm Parse APIs 개발
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 2
 summary: 내부용 문서 파싱 기능을 외부 고객이 직접 연동할 수 있는 공개 API 상품으로 확장. Multi-deployment 지원, 첫 외부 SaaS 매출 견인.
 tags: [Spring, Kotlin, Multi-deployment]

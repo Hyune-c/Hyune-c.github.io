@@ -2,7 +2,7 @@
 title: Storm Parse APIs Development
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 2
 summary: Extended an internal document-parsing feature into a public API product that external customers can integrate directly. Multi-deployment support, drove the first external SaaS revenue.
 tags: [Spring, Kotlin, Multi-deployment]

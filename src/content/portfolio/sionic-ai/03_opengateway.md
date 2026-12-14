@@ -2,7 +2,7 @@
 title: OpenGateway 개발/운영
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 1
 summary: 내부용 모델 라우팅 엔진을 OpenAI 호환 public API Gateway 상품으로 확장. 가용성 우선 라우팅·캐시 stickiness, 파라미터·에러 정규화 설계. RPM 200, Daily 300K, 10+ Provider, 100+ Model 서빙.
 tags: [API Gateway, Model Routing, Prompt Cache, Spring, Kotlin, Billing, Multi-deployment]

@@ -2,7 +2,7 @@
 title: 대시보드 조회 성능 개선
 company: 사이오닉AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 6
 group: troubleshooting
 summary: 헤비유저의 대시보드 조회 지연을 해결 7,548ms → 651ms. JSONB에서 column promotion + 8세션 parallel backfill로 무중단 전환.

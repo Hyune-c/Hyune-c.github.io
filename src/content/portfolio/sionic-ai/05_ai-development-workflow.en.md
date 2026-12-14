@@ -2,7 +2,7 @@
 title: Thoughts on Development That Actively Leverages AI
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 5
 summary: Separating the flows humans must control from the areas that can be delegated to AI. Harness engineering that manages policies, research, and Skills as a single source of truth.
 tags: []

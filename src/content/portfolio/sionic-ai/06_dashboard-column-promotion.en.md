@@ -2,7 +2,7 @@
 title: Dashboard Query Performance Improvement
 company: Sionic AI
 companySlug: sionic-ai
-period: 2024.09 — now
+period: 2024.09 — 2026.10
 order: 6
 group: troubleshooting
 summary: Resolved slow dashboard queries for heavy users 7,548ms → 651ms. Migrated JSONB to column promotion + 8-session parallel backfill, zero-downtime.
